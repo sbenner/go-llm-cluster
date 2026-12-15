@@ -1,6 +1,7 @@
 package job
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -16,21 +17,47 @@ import (
 const MaxTextBytes = 128 << 10
 const MaxFiles = 64
 
-// Parts reads explicitly selected source files beneath root, including on machines without Git.
-func Parts(prompt, root string, paths []string, metadata map[string]string) ([]protocol.Part, error) {
+type Source struct {
+	Type string `json:"type"`
+	Ref  string `json:"ref,omitempty"`
+}
+
+// Parts reads explicitly selected files from a working directory or a Git tree.
+func Parts(ctx context.Context, prompt, root string, paths []string, metadata map[string]string, source Source) ([]protocol.Part, error) {
 	parts := []protocol.Part{protocol.NewTextPart(prompt)}
 	if len(paths) > MaxFiles {
 		return nil, fmt.Errorf("bundle exceeds %d files", MaxFiles)
 	}
+	if source.Type == "" {
+		source.Type = "local"
+	}
+	if source.Type != "local" && source.Type != "git" {
+		return nil, fmt.Errorf("unknown source type %q", source.Type)
+	}
+	if source.Type == "local" && source.Ref != "" {
+		return nil, fmt.Errorf("source.ref requires a Git source")
+	}
+	var commit string
 	if len(paths) > 0 {
 		if root == "" {
 			root = "."
 		}
-		dir, err := os.OpenRoot(root)
-		if err != nil {
-			return nil, err
+		var read func(string, int) ([]byte, error)
+		if source.Type == "git" {
+			var err error
+			commit, err = gitCommit(ctx, root, source.Ref)
+			if err != nil {
+				return nil, err
+			}
+			read = func(name string, limit int) ([]byte, error) { return gitFile(ctx, root, commit, name, limit) }
+		} else {
+			dir, err := os.OpenRoot(root)
+			if err != nil {
+				return nil, err
+			}
+			defer dir.Close()
+			read = func(name string, limit int) ([]byte, error) { return localFile(dir, name, limit) }
 		}
-		defer dir.Close()
 		remaining := MaxTextBytes - len(prompt)
 		seen := map[string]bool{}
 		for _, name := range paths {
@@ -41,21 +68,9 @@ func Parts(prompt, root string, paths []string, metadata map[string]string) ([]p
 			if remaining < 0 {
 				return nil, fmt.Errorf("bundle exceeds %d text bytes", MaxTextBytes)
 			}
-			info, err := dir.Stat(name)
+			data, err := read(name, remaining)
 			if err != nil {
-				return nil, err
-			}
-			if !info.Mode().IsRegular() {
-				return nil, fmt.Errorf("%q is not a regular file", name)
-			}
-			file, err := dir.Open(name)
-			if err != nil {
-				return nil, err
-			}
-			data, err := io.ReadAll(io.LimitReader(file, int64(remaining)+1))
-			file.Close()
-			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("read %q: %w", name, err)
 			}
 			if len(data) > remaining || !utf8.Valid(data) {
 				return nil, fmt.Errorf("%q exceeds remaining bundle capacity or is not UTF-8", name)
@@ -68,7 +83,9 @@ func Parts(prompt, root string, paths []string, metadata map[string]string) ([]p
 		manifest, err := json.Marshal(struct {
 			Files    []string          `json:"files,omitempty"`
 			Metadata map[string]string `json:"metadata,omitempty"`
-		}{paths, metadata})
+			Source   string            `json:"source"`
+			Commit   string            `json:"commit,omitempty"`
+		}{paths, metadata, source.Type, commit})
 		if err != nil {
 			return nil, err
 		}
@@ -136,4 +153,20 @@ func fileText(part protocol.FilePart, seen map[string]bool) (string, error) {
 	}
 	seen[name] = true
 	return fmt.Sprintf("File %q (%d bytes):\n%s", name, len(data), data), nil
+}
+
+func localFile(dir *os.Root, name string, limit int) ([]byte, error) {
+	info, err := dir.Stat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("expected a regular file")
+	}
+	file, err := dir.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(io.LimitReader(file, int64(limit)+1))
 }

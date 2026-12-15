@@ -89,3 +89,12 @@ Submission returns HTTP `202 Accepted` with a `job_id`. Poll these coordinator e
 | `GET /workers/status` | Each configured worker's ID, status URL, reachability, and active job count |
 
 The coordinator keeps the most recent 128 jobs in memory, evicts the oldest finished job when full, and accepts up to 16 concurrent HTTP submissions. Jobs run independently of the submitting HTTP connection, with the coordinator's configured timeout. Restarting the process clears this history. The server uses inline file contents. Existing A2A JSON-RPC and `GET /status` remain available.
+
+### Choose a working tree or Git revision
+
+For CLI submissions, set `source` on each subtask alongside `root` and `files`.
+
+- `"source": {"type": "local"}` reads the named files from disk, including uncommitted changes. This is the default.
+- `"source": {"type": "git", "ref": "HEAD"}` reads the named files from a commit in the local repository at `root`. Use a branch, tag, or commit SHA. Omitting `ref` selects `HEAD`.
+
+The CLI resolves the revision once per subtask and includes its commit SHA in the bundle manifest. It reads only the named files and performs no checkout or fetch. Workers need neither Git nor access to the repository. HTTP `POST /jobs` continues to accept inline file contents.

@@ -14,6 +14,7 @@ import (
 )
 
 type subtask struct {
+	Source   job.Source        `json:"source"`
 	Worker   string            `json:"worker"`
 	URL      string            `json:"url"`
 	Prompt   string            `json:"prompt"`
@@ -34,12 +35,12 @@ type outcome struct {
 }
 
 func dispatch(input subtask, timeout time.Duration) (result outcome) {
-	parts, err := job.Parts(input.Prompt, input.Root, input.Files, input.Metadata)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	parts, err := job.Parts(ctx, input.Prompt, input.Root, input.Files, input.Metadata, input.Source)
 	message := protocol.NewMessage(protocol.MessageRoleUser, parts)
 	result = outcome{Worker: input.Worker, MessageID: message.MessageID, Started: time.Now().UTC(), Status: "error"}
 	defer func() { result.Finished = time.Now().UTC() }()
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
 	if err != nil {
 		result.Error = err.Error()
 		return
