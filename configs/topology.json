@@ -1,0 +1,35 @@
+{
+  "agents": {
+    "coordinator": {
+      "listen": "127.0.0.1:8080",
+      "url": "http://127.0.0.1:8080/",
+      "ollama": "http://127.0.0.1:11434",
+      "model": "gpt-oss:20b",
+      "workers": ["worker","pc-worker"],
+      "write_timeout": "4m"
+    },
+    "pc-worker": {
+      "listen": "192.168.10.61:8081",
+      "url": "http://192.168.10.61:8081/",
+      "ollama": "http://192.168.10.61:11434",
+      "model": "gpt-oss:20b",
+      "write_timeout": "4m"
+    },
+    "worker": {
+      "listen": "127.0.0.1:8081",
+      "url": "http://127.0.0.1:8081/",
+      "ollama": "http://127.0.0.1:11434",
+      "model": "gpt-oss:20b",
+      "write_timeout": "4m"
+    },
+    "code-review": {
+      "listen": "127.0.0.1:8082",
+      "url": "http://127.0.0.1:8082/",
+      "mcp_server": "local-review",
+      "write_timeout": "4m"
+    }
+  },
+  "mcp_servers": {
+    "local-review": "http://127.0.0.1:8000/"
+  }
+}
