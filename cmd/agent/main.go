@@ -23,6 +23,7 @@ type TextProcessor struct {
 	delay    time.Duration
 	generate func(context.Context, string) (string, error)
 	delegate func(context.Context, string, []protocol.Part) (string, error)
+	review   func(context.Context, string, []protocol.Part) (string, error)
 }
 
 func (p *TextProcessor) ProcessMessage(ctx context.Context, message protocol.Message,
@@ -52,7 +53,9 @@ func (p *TextProcessor) ProcessMessage(ctx context.Context, message protocol.Mes
 		}
 	}
 	var output string
-	if p.delegate != nil {
+	if parallel, _ := message.Metadata[parallelReviewKey].(bool); parallel && p.review != nil {
+		output, err = p.review(ctx, text, message.Parts)
+	} else if p.delegate != nil {
 		output, err = p.delegate(ctx, text, message.Parts)
 	} else {
 		output, err = p.generate(ctx, text)
@@ -148,6 +151,7 @@ func main() {
 			log.Fatal(err)
 		}
 		processor.delegate = delegateThenSynthesize(pool, processor.generate)
+		processor.review = parallelReviewer(pool, processor.generate)
 		agentCard.Name = "Coordinator Agent"
 		agentCard.Description = "Delegates an edge-case analysis and synthesizes the final answer."
 		agentCard.Skills = []server.AgentSkill{{ID: "coordinate", Name: "Coordinate and synthesize", Tags: []string{"text"}}}
@@ -166,7 +170,7 @@ func main() {
 	a2a := srv.Handler()
 	if pool != nil {
 		queue := newJobStore(a2a, *writeTimeout)
-		mux.Handle("/mcp", http.MaxBytesHandler(coordinatorMCP(queue), 2<<20))
+		mux.Handle("/mcp", http.MaxBytesHandler(coordinatorMCP(queue, len(workers)), 2<<20))
 		mux.Handle("POST /jobs", http.MaxBytesHandler(jobsHandler(queue), 2<<20))
 		mux.HandleFunc("GET /job-status/{job_id}", queue.status)
 		mux.HandleFunc("GET /result/{job_id}", queue.result)

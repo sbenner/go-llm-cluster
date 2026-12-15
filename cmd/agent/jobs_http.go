@@ -30,7 +30,7 @@ func jobsHandler(queue *jobStore) http.HandlerFunc {
 			writeJobError(w, http.StatusBadRequest, "expected one JSON object")
 			return
 		}
-		id, payload, err := input.payload()
+		id, payload, err := input.payload(false)
 		if err != nil {
 			writeJobError(w, http.StatusBadRequest, err.Error())
 			return
@@ -62,7 +62,7 @@ type jobFile struct {
 	Content string `json:"content" jsonschema:"Complete inline file contents"`
 }
 
-func (input jobInput) payload() (string, []byte, error) {
+func (input jobInput) payload(parallelReview bool) (string, []byte, error) {
 	if strings.TrimSpace(input.Prompt) == "" || len(input.Files) > job.MaxFiles {
 		return "", nil, fmt.Errorf("provide a prompt and at most %d files", job.MaxFiles)
 	}
@@ -81,6 +81,9 @@ func (input jobInput) payload() (string, []byte, error) {
 		return "", nil, err
 	}
 	message := protocol.NewMessage(protocol.MessageRoleUser, parts)
+	if parallelReview {
+		message.Metadata = map[string]any{parallelReviewKey: true}
+	}
 	payload, err := json.Marshal(struct {
 		Version string                     `json:"jsonrpc"`
 		ID      string                     `json:"id"`

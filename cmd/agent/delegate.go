@@ -18,23 +18,31 @@ func delegateThenSynthesize(pool *workerPool, synthesize func(context.Context, s
 		if err != nil {
 			return "", fmt.Errorf("delegate to worker: %w", err)
 		}
-		task, ok := result.Result.(*protocol.Task)
-		if !ok {
-			return "", fmt.Errorf("expected worker task, got %T", result.Result)
+		notes, err := completedFinding(assignment.MessageID, result)
+		if err != nil {
+			return "", err
 		}
-		log.Printf("delegation message=%s task=%s outcome=%s", assignment.MessageID, task.ID, task.Status.State)
-		if task.Status.State != protocol.TaskStateCompleted || task.Status.Message == nil {
-			return "", fmt.Errorf("worker task %s ended in state %s without a usable result", task.ID, task.Status.State)
-		}
-		var notes strings.Builder
-		for _, part := range task.Status.Message.Parts {
-			if text, ok := part.(*protocol.TextPart); ok {
-				notes.WriteString(text.Text)
-			}
-		}
-		if notes.String() == "" {
-			return "", fmt.Errorf("worker task %s returned no text", task.ID)
-		}
-		return synthesize(ctx, fmt.Sprintf("Answer the original request concisely. Evaluate and incorporate the worker finding where relevant.\n\nOriginal request:\n%s\n\nWorker finding:\n%s", prompt, notes.String()))
+		return synthesize(ctx, fmt.Sprintf("Answer the original request concisely. Evaluate and incorporate the worker finding where relevant.\n\nOriginal request:\n%s\n\nWorker finding:\n%s", prompt, notes))
 	}
+}
+
+func completedFinding(messageID string, result *protocol.MessageResult) (string, error) {
+	task, ok := result.Result.(*protocol.Task)
+	if !ok {
+		return "", fmt.Errorf("expected worker task, got %T", result.Result)
+	}
+	log.Printf("delegation message=%s task=%s outcome=%s", messageID, task.ID, task.Status.State)
+	if task.Status.State != protocol.TaskStateCompleted || task.Status.Message == nil {
+		return "", fmt.Errorf("worker task %s ended in state %s without a usable result", task.ID, task.Status.State)
+	}
+	var notes strings.Builder
+	for _, part := range task.Status.Message.Parts {
+		if text, ok := part.(*protocol.TextPart); ok {
+			notes.WriteString(text.Text)
+		}
+	}
+	if notes.String() == "" {
+		return "", fmt.Errorf("worker task %s returned no text", task.ID)
+	}
+	return notes.String(), nil
 }
