@@ -27,7 +27,7 @@ The coordinator sends an edge-case assignment to the worker over A2A and passes 
 
 ## Worker load
 
-Each agent serves a current in-flight A2A job count at its HTTP origin's `/status` endpoint.
+Each agent serves its in-flight A2A job count and process uptime in milliseconds (`uptime_ms`) at `/status`.
 
 ```sh
 curl -fsS http://127.0.0.1:8081/status
@@ -86,7 +86,7 @@ Submission returns HTTP `202 Accepted` with a `job_id`. Poll these coordinator e
 | --- | --- |
 | `GET /job-status/{job_id}` | The ID, `in_progress`, `completed`, or `failure`, and elapsed time in `runtime_ms` |
 | `GET /result/{job_id}` | HTTP `202` while running, then HTTP `200` with the final A2A task or error. Read `result.status.message.parts` for the answer. |
-| `GET /workers/status` | Each configured worker's ID, status URL, reachability, and active job count |
+| `GET /workers/status` | Each configured worker's ID, status URL, reachability, active job count, and `uptime_ms` (`null` if unavailable or unreported) |
 
 The coordinator keeps the most recent 128 jobs in memory, evicts the oldest finished job when full, and accepts up to 16 concurrent HTTP submissions. Jobs run independently of the submitting HTTP connection, with the coordinator's configured timeout. Restarting the process clears this history. The server uses inline file contents. Existing A2A JSON-RPC and `GET /status` remain available.
 
@@ -98,3 +98,20 @@ For CLI submissions, set `source` on each subtask alongside `root` and `files`.
 - `"source": {"type": "git", "ref": "HEAD"}` reads the named files from a commit in the local repository at `root`. Use a branch, tag, or commit SHA. Omitting `ref` selects `HEAD`.
 
 The CLI resolves the revision once per subtask and includes its commit SHA in the bundle manifest. It reads only the named files and performs no checkout or fetch. Workers need neither Git nor access to the repository. HTTP `POST /jobs` continues to accept inline file contents.
+
+## Connect an MCP client
+
+The coordinator exposes a Streamable HTTP MCP endpoint at
+`http://127.0.0.1:8080/mcp` with the example topology. Add that URL as a remote
+HTTP MCP server in your client. The coordinator offers these tools:
+
+| Tool | Arguments |
+| --- | --- |
+| `submit_code_review` | `prompt`, optional string `metadata`, and optional `files` with relative `path` and inline `content` |
+| `get_job_status` | `job_id` returned by submission |
+| `get_job_result` | `job_id`; inspect `result.status.message.parts` for the final review |
+
+The tools share the same background job store and limits as `POST /jobs`.
+Each submitted job delegates to one worker through the existing load-aware
+routing. The endpoint is intended for the local coordinator binding in the
+example topology.

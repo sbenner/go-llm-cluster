@@ -123,9 +123,7 @@ func (s *jobStore) finish(id, state, failure string, result json.RawMessage) {
 
 func (s *jobStore) lookup(w http.ResponseWriter, r *http.Request) (string, storedJob, bool) {
 	id := r.PathValue("job_id")
-	s.mu.Lock()
-	entry, ok := s.jobs[id]
-	s.mu.Unlock()
+	entry, ok := s.get(id)
 	if !ok {
 		writeJobError(w, http.StatusNotFound, "unknown job")
 	}
@@ -160,4 +158,11 @@ func writeJobJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+func (s *jobStore) get(id string) (storedJob, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.jobs[id]
+	return entry, ok
 }

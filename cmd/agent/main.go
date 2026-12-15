@@ -17,6 +17,7 @@ import (
 )
 
 type TextProcessor struct {
+	started  time.Time
 	jobs     atomic.Int64
 	id       string
 	delay    time.Duration
@@ -74,6 +75,7 @@ func (p *TextProcessor) ProcessMessage(ctx context.Context, message protocol.Mes
 }
 
 func main() {
+	started := time.Now()
 	addr := flag.String("listen", "localhost:8080", "listen address")
 	url := flag.String("url", "", "advertised A2A URL")
 	id := flag.String("id", "worker", "worker ID")
@@ -118,7 +120,7 @@ func main() {
 	if *url == "" {
 		*url = "http://" + *addr + "/"
 	}
-	processor := &TextProcessor{id: *id, delay: *delay}
+	processor := &TextProcessor{id: *id, delay: *delay, started: started}
 
 	agentCard := server.AgentCard{
 		Version:            "1.0.0",
@@ -164,6 +166,7 @@ func main() {
 	a2a := srv.Handler()
 	if pool != nil {
 		queue := newJobStore(a2a, *writeTimeout)
+		mux.Handle("/mcp", http.MaxBytesHandler(coordinatorMCP(queue), 2<<20))
 		mux.Handle("POST /jobs", http.MaxBytesHandler(jobsHandler(queue), 2<<20))
 		mux.HandleFunc("GET /job-status/{job_id}", queue.status)
 		mux.HandleFunc("GET /result/{job_id}", queue.result)
