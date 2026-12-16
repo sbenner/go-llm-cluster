@@ -33,6 +33,18 @@ file bundles in parallel. Each worker receives its assigned source inline.
 The coordinator waits for both findings and uses the original source to
 synthesize one report.
 
+## Repository layout
+
+| Directory | Responsibility |
+| --- | --- |
+| `cmd/agent` | Starts a worker or coordinator from configuration |
+| `cmd/coordinator` | CLI for submitting jobs to running agents |
+| `internal/agent` | A2A server, task processing, routing, HTTP and MCP tools |
+| `internal/backend` | Ollama and MCP model clients |
+| `internal/dispatch` | CLI job dispatch and response handling |
+| `internal/job` | Source bundles, Git revisions, and A2A delivery |
+| `configs` | Example agent topology |
+
 ## Run the agents
 
 Run the worker and coordinator in separate terminals using the shared [topology file](configs/topology.json).
@@ -82,7 +94,7 @@ go run ./cmd/coordinator -timeout 3m <<'JSON'
     "url": "http://127.0.0.1:8080/",
     "prompt": "Review worker selection and cite file paths.",
     "root": ".",
-    "files": ["cmd/agent/load.go", "cmd/agent/config.go", "go.mod"],
+    "files": ["internal/agent/load.go", "internal/agent/config.go", "go.mod"],
     "metadata": {
       "project": "go-llm-cluster",
       "project_structure": "cmd/agent serves A2A; cmd/coordinator submits requests",
@@ -174,9 +186,9 @@ import json
 from pathlib import Path
 
 paths = [
-    "cmd/agent/load.go",
+    "internal/agent/load.go",
     "internal/job/send.go",
-    "cmd/agent/delegate.go",
+    "internal/agent/delegate.go",
 ]
 print(json.dumps({
     "jsonrpc": "2.0",

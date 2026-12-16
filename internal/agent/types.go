@@ -1,4 +1,4 @@
-package main
+package agent
 
 import (
 	"trpc.group/trpc-go/trpc-a2a-go/protocol"

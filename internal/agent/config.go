@@ -1,7 +1,8 @@
-package main
+package agent
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"net/url"
@@ -103,4 +104,63 @@ func (a agentConfig) workerNames() []string {
 		return []string{a.DelegateTo}
 	}
 	return a.Workers
+}
+
+type RuntimeConfig struct {
+	listen, url, id, ollama, model, mcpURL string
+	delay, writeTimeout                    time.Duration
+	workers                                []workerEndpoint
+}
+
+func NewConfig(flags *flag.FlagSet, args []string) (RuntimeConfig, error) {
+	addr := flags.String("listen", "localhost:8080", "listen address")
+	url := flags.String("url", "", "advertised A2A URL")
+	id := flags.String("id", "worker", "worker ID")
+	delay := flags.Duration("delay", 0, "artificial delay before processing")
+	ollama := flags.String("ollama", "", "Ollama base URL")
+	model := flags.String("model", "gpt-oss:20b", "Ollama model")
+	mcpURL := flags.String("mcp", "", "MCP Streamable HTTP URL for source code review")
+	writeTimeout := flags.Duration("write-timeout", time.Minute, "HTTP response deadline")
+	peer := flags.String("peer", "", "A2A worker URL for coordinator mode")
+	topologyPath := flags.String("config", "", "shared topology JSON file")
+	if err := flags.Parse(args); err != nil {
+		return RuntimeConfig{}, err
+	}
+	var workers []workerEndpoint
+	if *peer != "" {
+		workers = []workerEndpoint{{name: *peer, url: *peer}}
+	}
+	if *topologyPath != "" {
+		var extra string
+		flags.Visit(func(option *flag.Flag) {
+			if option.Name != "config" && option.Name != "id" {
+				extra = option.Name
+			}
+		})
+		if extra != "" {
+			return RuntimeConfig{}, fmt.Errorf("configure %s in the topology file when using -config", extra)
+		}
+		agent, configuredWorkers, mcpEndpoint, timeout, err := loadTopology(*topologyPath, *id)
+		if err != nil {
+			return RuntimeConfig{}, err
+		}
+		*addr, *url, *ollama = agent.Listen, agent.URL, agent.Ollama
+		workers, *mcpURL, *writeTimeout = configuredWorkers, mcpEndpoint, timeout
+		if agent.Model != "" {
+			*model = agent.Model
+		}
+	}
+	if len(workers) > 0 && *ollama == "" {
+		return RuntimeConfig{}, fmt.Errorf("-peer or workers requires Ollama for synthesis")
+	}
+	if *mcpURL == "" && *ollama == "" {
+		return RuntimeConfig{}, fmt.Errorf("configure an MCP or Ollama backend")
+	}
+	if *mcpURL != "" && *ollama != "" {
+		return RuntimeConfig{}, fmt.Errorf("choose one of -mcp or -ollama")
+	}
+	if *url == "" {
+		*url = "http://" + *addr + "/"
+	}
+	return RuntimeConfig{listen: *addr, url: *url, id: *id, ollama: *ollama, model: *model, mcpURL: *mcpURL, delay: *delay, writeTimeout: *writeTimeout, workers: workers}, nil
 }

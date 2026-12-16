@@ -1,4 +1,4 @@
-package main
+package agent
 
 import (
 	"encoding/base64"
@@ -12,37 +12,50 @@ import (
 	"trpc.group/trpc-go/trpc-a2a-go/protocol"
 )
 
-// jobsHandler adapts inline HTTP submissions to the same A2A task lifecycle.
-func jobsHandler(queue *jobStore) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var input jobInput
-		decoder := json.NewDecoder(r.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&input); err != nil {
-			if _, ok := err.(*http.MaxBytesError); ok {
-				writeJobError(w, http.StatusRequestEntityTooLarge, "request body exceeds 2 MiB")
-			} else {
-				writeJobError(w, http.StatusBadRequest, err.Error())
-			}
-			return
-		}
-		if err := decoder.Decode(new(any)); err != io.EOF {
-			writeJobError(w, http.StatusBadRequest, "expected one JSON object")
-			return
-		}
-		id, payload, err := input.payload(false)
-		if err != nil {
+type JobHandler struct {
+	queue *jobStore
+}
+
+func NewJobHandler(queue *jobStore) *JobHandler {
+	return &JobHandler{queue: queue}
+}
+
+func (h *JobHandler) Submit(w http.ResponseWriter, r *http.Request) {
+	var input jobInput
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		if _, ok := err.(*http.MaxBytesError); ok {
+			writeJobError(w, http.StatusRequestEntityTooLarge, "request body exceeds 2 MiB")
+		} else {
 			writeJobError(w, http.StatusBadRequest, err.Error())
-			return
 		}
-		status, ok := queue.submit(id, payload)
-		if !ok {
-			writeJobError(w, http.StatusTooManyRequests, "too many jobs in progress")
-			return
-		}
-		w.Header().Set("Location", "/job-status/"+status.ID)
-		writeJobJSON(w, http.StatusAccepted, status)
+		return
 	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		writeJobError(w, http.StatusBadRequest, "expected one JSON object")
+		return
+	}
+	id, payload, err := input.payload(false)
+	if err != nil {
+		writeJobError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	status, ok := h.queue.submit(id, payload)
+	if !ok {
+		writeJobError(w, http.StatusTooManyRequests, "too many jobs in progress")
+		return
+	}
+	w.Header().Set("Location", "/job-status/"+status.ID)
+	writeJobJSON(w, http.StatusAccepted, status)
+}
+
+func (h *JobHandler) Status(w http.ResponseWriter, r *http.Request) {
+	h.queue.status(w, r)
+}
+
+func (h *JobHandler) Result(w http.ResponseWriter, r *http.Request) {
+	h.queue.result(w, r)
 }
 
 func writeJobError(w http.ResponseWriter, status int, message string) {

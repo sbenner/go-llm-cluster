@@ -1,4 +1,4 @@
-package main
+package agent
 
 import (
 	"encoding/json"
@@ -41,7 +41,7 @@ func TestJobsHTTP(t *testing.T) {
 		}
 		_, _ = w.Write([]byte(`{"result":{"status":{"state":"completed"}}}`))
 	}), time.Second)
-	endpoint := jobsHandler(queue)
+	endpoint := http.HandlerFunc(NewJobHandler(queue).Submit)
 	for _, tc := range []struct {
 		body   string
 		status int
@@ -82,7 +82,7 @@ func TestJobPollingLifecycle(t *testing.T) {
 				}
 			}), time.Second)
 			mux := http.NewServeMux()
-			mux.Handle("POST /jobs", jobsHandler(queue))
+			mux.Handle("POST /jobs", http.HandlerFunc(NewJobHandler(queue).Submit))
 			mux.HandleFunc("GET /job-status/{job_id}", queue.status)
 			mux.HandleFunc("GET /result/{job_id}", queue.result)
 			submission := httptest.NewRecorder()
