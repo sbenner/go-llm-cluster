@@ -1,5 +1,40 @@
 # Two-agent A2A experiment
 
+## Architecture
+
+```mermaid
+flowchart LR
+    Client["Codex or another MCP client"]
+
+    subgraph Mac["Mac"]
+        Coordinator["Coordinator · 127.0.0.1:8080"]
+        MacWorker["A2A worker · 127.0.0.1:8081"]
+        MacModel["Ollama · GPT-OSS 20B"]
+    end
+
+    subgraph Linux["Linux PC · 192.168.10.61"]
+        LinuxWorker["A2A worker · port 8081"]
+        LinuxModel["Ollama · GPT-OSS 20B"]
+    end
+
+    Client -->|"MCP /mcp · submit_code_review"| Coordinator
+    Client <-->|"MCP · poll status and fetch report"| Coordinator
+    Coordinator -->|"A2A · file bundle 1"| MacWorker
+    Coordinator -->|"A2A · file bundle 2"| LinuxWorker
+    MacWorker <-->|"Review files"| MacModel
+    LinuxWorker <-->|"Review files"| LinuxModel
+    MacWorker -->|"A2A · findings"| Coordinator
+    LinuxWorker -->|"A2A · findings"| Coordinator
+    Coordinator <-->|"Synthesize one report from both findings"| MacModel
+```
+
+With two or more files and two configured workers, one MCP review job sends two
+file bundles in parallel. Each worker receives its assigned source inline.
+The coordinator waits for both findings and uses the original source to
+synthesize one report.
+
+## Run the agents
+
 Run the worker and coordinator in separate terminals using the shared [topology file](configs/topology.json).
 
 ```sh
