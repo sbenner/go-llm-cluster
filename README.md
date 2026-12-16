@@ -1,4 +1,4 @@
-# Two-agent A2A experiment
+# An llm cluster with coordinator and workers
 
 ## Architecture
 
